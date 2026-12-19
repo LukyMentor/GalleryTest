@@ -158,6 +158,9 @@ dependencies {
     // Local project modules
     implementation(project(":common"))
 
+    // QR / Data Matrix / barcodes in photos (on the phone, no internet).
+    implementation("com.google.zxing:core:3.5.3")
+
     // Compose core + BOM
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))

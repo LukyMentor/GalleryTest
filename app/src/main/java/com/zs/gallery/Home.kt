@@ -675,7 +675,10 @@ fun Home(
             containerColor = AppTheme.colors.background,
             progress = activity.inAppUpdateProgress,
             // Set up the navigation bar using the NavBar composable
-            navBar = {
+            // Each part sits in its own Box: the scaffold expects exactly one item per part, and
+            // e.g. the NavHost draws nothing for a moment while its screens are being rebuilt
+            // (that crashed the app with "Index 4 is out of bounds").
+            navBar = { Box {
                 val useAccent by preference(Settings.KEY_USE_ACCENT_IN_NAV_BAR)
                 val colors = AppTheme.colors
                 NavigationBar(
@@ -697,9 +700,9 @@ fun Home(
                     Modifier.renderInSharedTransitionScopeOverlay(0.3f),
                     tab = primary,
                 )
-            },
+            } },
             // Display the main content of the app using the NavGraph composable
-            content = {
+            content = { Box(Modifier.fillMaxSize()) {
                 // Load start destination based on if storage permission is set or not.
                 val granted = activity.checkSelfPermissions(REQUIRED_PERMISSIONS)
                 val motion = AppTheme.motionScheme
@@ -733,7 +736,7 @@ fun Home(
                         else fadeOut(motion.slowEffectsSpec())
                     },
                 )
-            }
+            } }
         )
     }
     // Check if light theme is preferred

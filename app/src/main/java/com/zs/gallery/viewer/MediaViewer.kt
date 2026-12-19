@@ -760,10 +760,34 @@ fun MediaViewer(viewState: MediaViewerViewState) {
                     modifier = modifier
                 )
             }
+            // QR codes / Data Matrix / barcodes in the photo: looked for once you stay on it.
+            val scanFile = currentFile?.takeIf { it.isImage }
+            val codesKey = scanFile?.let { "${it.id}:${it.dateModified}" }
+            val codes by androidx.compose.runtime.produceState(
+                initialValue = codesKey?.let { Codes.cached(it) } ?: emptyList(), codesKey
+            ) {
+                value = codesKey?.let { Codes.cached(it) } ?: emptyList()
+                if (scanFile == null || codesKey == null || Codes.cached(codesKey) != null) return@produceState
+                kotlinx.coroutines.delay(350) // not while swiping through
+                value = Codes.scan(ctx, scanFile.mediaUri, codesKey)
+            }
+            var codesOpen by remember { mutableStateOf(false) }
+            if (codes.isEmpty() && codesOpen) codesOpen = false
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomStart) {
+                CodeChip(
+                    codes = codes,
+                    visible = !immersive && !isLoading && !isDragging && !sheetOpen && !closing && !codesOpen,
+                    onClick = { codesOpen = true },
+                    modifier = Modifier
+                        .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Bottom + WindowInsetsSides.Start))
+                        .padding(start = 16.dp, bottom = 22.dp)
+                )
+            }
             // Swipe-up properties sheet, on top of everything, anchored to the bottom.
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
                 DetailsSheet(of = currentFile, state = sheet)
             }
+            CodesSheet(codes, visible = codesOpen, onDismiss = { codesOpen = false })
         }
     )
 
