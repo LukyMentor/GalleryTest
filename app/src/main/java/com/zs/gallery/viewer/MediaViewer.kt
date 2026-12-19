@@ -564,6 +564,8 @@ fun MediaViewer(viewState: MediaViewerViewState) {
     // Swipe-up properties sheet (the photo stays still; the sheet follows the finger).
     val sheet = rememberDetailsSheetState()
     val sheetOpen by remember { derivedStateOf { sheet.isOpen } }
+    // The QR / barcode sheet: the round buttons step aside while it's open.
+    var codesOpen by remember { mutableStateOf(false) }
     val compact = LocalWindowSize.current.width < Category.Medium
     val surface = rememberAcrylicSurface()
     val colors = AppTheme.colors
@@ -661,7 +663,7 @@ fun MediaViewer(viewState: MediaViewerViewState) {
         floatingActionButton = {
             // Large round buttons on the right, like Aves (and like the app's navigation bar).
             ViewerActions(
-                visible = !immersive && !isLoading && !isDragging && !sheetOpen && !closing,
+                visible = !immersive && !isLoading && !isDragging && !sheetOpen && !closing && !codesOpen,
                 actions = viewState.actions,
                 onAction = {
                     val file = currentFile
@@ -803,7 +805,6 @@ fun MediaViewer(viewState: MediaViewerViewState) {
                 kotlinx.coroutines.delay(350) // not while swiping through
                 value = Codes.scan(ctx, scanFile.mediaUri, codesKey)
             }
-            var codesOpen by remember { mutableStateOf(false) }
             // A long-press found a code: show it right away.
             val openFor = Codes.openFor
             if (openFor != null && openFor == codesKey && codes.isNotEmpty()) {
