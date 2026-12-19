@@ -327,6 +327,7 @@ private fun Carousel(
     val data = viewState.data
     val state = PagerState(initialPage = viewState.index, pageCount = { data.size })
     val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
     // Every image page owns its zoom state; this points at the one currently in focus.
     var focusedZoom by zoomHolder
     // Boolean only, so the pager recomposes when zoomed-in/out flips, not on every zoom frame.
@@ -446,6 +447,36 @@ private fun Carousel(
                     contentDescription = item.name,
                     state = imageState,
                     onClick = { onRequest(EVENT_IMMERSIVE_VIEW) },
+                    // Long-press: read a QR / Data Matrix / barcode right there (zoom in first
+                    // for small ones) - for codes the automatic look didn't find.
+                    onLongClick = if (!item.isImage) null else { tap ->
+                        val bounds = pageZoom.transformedContentBounds
+                        val pageSize = rotator.pageSize
+                        if (bounds.width > 0f && bounds.height > 0f && pageSize.width > 0) {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            fun u(x: Float) = (x - bounds.left) / bounds.width
+                            fun v(y: Float) = (y - bounds.top) / bounds.height
+                            val visible = android.graphics.RectF(
+                                u(0f).coerceIn(0f, 1f), v(0f).coerceIn(0f, 1f),
+                                u(pageSize.width.toFloat()).coerceIn(0f, 1f), v(pageSize.height.toFloat()).coerceIn(0f, 1f)
+                            )
+                            // Around the finger: about half of what's on screen.
+                            val hw = (visible.width() / 4f).coerceAtLeast(0.02f)
+                            val hh = (visible.height() / 4f).coerceAtLeast(0.02f)
+                            val cu = u(tap.x); val cv = v(tap.y)
+                            val near = android.graphics.RectF(cu - hw, cv - hh, cu + hw, cv + hh)
+                            val key = "${item.id}:${item.dateModified}"
+                            scope.launch {
+                                val found = Codes.scanArea(ctx, item.mediaUri, key, near, visible)
+                                if (found.isNotEmpty()) Codes.openFor = key
+                                else android.widget.Toast.makeText(
+                                    ctx,
+                                    tr("No code found here – zoom in closer and hold on it", "Žádný kód tu není – přibližte víc a podržte na něm"),
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                    },
                     onDoubleClick = DoubleClickToZoomListener.cycle(2f),
                     modifier = Modifier
                         .fillMaxSize()
@@ -765,7 +796,7 @@ fun MediaViewer(viewState: MediaViewerViewState) {
             val scanFile = currentFile?.takeIf { it.isImage }
             val codesKey = scanFile?.let { "${it.id}:${it.dateModified}" }
             val codes by androidx.compose.runtime.produceState(
-                initialValue = codesKey?.let { Codes.cached(it) } ?: emptyList(), codesKey
+                initialValue = codesKey?.let { Codes.cached(it) } ?: emptyList(), codesKey, Codes.version
             ) {
                 value = codesKey?.let { Codes.cached(it) } ?: emptyList()
                 if (scanFile == null || codesKey == null || Codes.cached(codesKey) != null) return@produceState
@@ -773,6 +804,12 @@ fun MediaViewer(viewState: MediaViewerViewState) {
                 value = Codes.scan(ctx, scanFile.mediaUri, codesKey)
             }
             var codesOpen by remember { mutableStateOf(false) }
+            // A long-press found a code: show it right away.
+            val openFor = Codes.openFor
+            if (openFor != null && openFor == codesKey && codes.isNotEmpty()) {
+                codesOpen = true
+                Codes.openFor = null
+            }
             if (codes.isEmpty() && codesOpen) codesOpen = false
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomStart) {
                 CodeChip(

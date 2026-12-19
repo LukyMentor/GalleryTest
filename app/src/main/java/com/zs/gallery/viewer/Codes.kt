@@ -98,6 +98,116 @@ object Codes {
 
     fun cached(key: String): List<Code>? = cache.get(key)
 
+    /** Bumped when codes are added by a long-press, so the viewer shows them. */
+    var version by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
+
+    /** The photo whose codes sheet should open (after a long-press found something). */
+    var openFor by androidx.compose.runtime.mutableStateOf<String?>(null)
+
+    /**
+     * Long-press on a zoomed-in photo: reads the area around the finger ([tapRect]) at full
+     * resolution, then the whole visible part ([visibleRect]). Both are 0..1 fractions of the
+     * photo as shown (upright). Found codes are added to the photo's list; returns the new ones.
+     */
+    suspend fun scanArea(
+        context: Context, uri: Uri, key: String,
+        tapRect: android.graphics.RectF, visibleRect: android.graphics.RectF,
+    ): List<Code> {
+        val found = withContext(Dispatchers.Default) {
+            runCatching {
+                for (area in listOf(tapRect, visibleRect)) {
+                    val bitmap = region(context, uri, area) ?: continue
+                    try {
+                        var results = read(bitmap)
+                        if (results.isEmpty()) {
+                            val turned = Bitmap.createBitmap(
+                                bitmap, 0, 0, bitmap.width, bitmap.height, Matrix().apply { postRotate(90f) }, false
+                            )
+                            results = read(turned)
+                            turned.recycle()
+                        }
+                        if (results.isNotEmpty()) return@runCatching results.distinctBy { it.text }.map(::toCode)
+                    } finally {
+                        bitmap.recycle()
+                    }
+                }
+                emptyList()
+            }.getOrDefault(emptyList())
+        }
+        if (found.isNotEmpty()) {
+            val all = ((cache.get(key) ?: emptyList()) + found).distinctBy { it.text }
+            cache.put(key, all)
+            withContext(Dispatchers.Main) { version++ }
+        }
+        return found
+    }
+
+    /** Part of the photo ([area] as 0..1 of the upright photo), at full detail, upright. */
+    private fun region(context: Context, uri: Uri, area: android.graphics.RectF): Bitmap? {
+        val resolver = context.contentResolver
+        val degrees = runCatching {
+            resolver.openInputStream(uri)?.use { androidx.exifinterface.media.ExifInterface(it).rotationDegrees }
+        }.getOrNull() ?: 0
+        // Upright (as shown) -> as stored in the file.
+        fun raw(u: Float, v: Float): Pair<Float, Float> = when (degrees) {
+            90 -> v to 1f - u
+            180 -> 1f - u to 1f - v
+            270 -> 1f - v to u
+            else -> u to v
+        }
+        val (ax, ay) = raw(area.left, area.top)
+        val (bx, by) = raw(area.right, area.bottom)
+        val rx0 = minOf(ax, bx).coerceIn(0f, 1f); val rx1 = maxOf(ax, bx).coerceIn(0f, 1f)
+        val ry0 = minOf(ay, by).coerceIn(0f, 1f); val ry1 = maxOf(ay, by).coerceIn(0f, 1f)
+        if (rx1 - rx0 <= 0f || ry1 - ry0 <= 0f) return null
+
+        val decoded: Bitmap = runCatching {
+            resolver.openInputStream(uri)?.use { input ->
+                @Suppress("DEPRECATION")
+                val decoder = if (Build.VERSION.SDK_INT >= 31) android.graphics.BitmapRegionDecoder.newInstance(input)
+                else android.graphics.BitmapRegionDecoder.newInstance(input, false)
+                try {
+                    val w = decoder!!.width; val h = decoder.height
+                    val rect = android.graphics.Rect(
+                        (rx0 * w).toInt(), (ry0 * h).toInt(),
+                        (rx1 * w).toInt().coerceAtLeast((rx0 * w).toInt() + 1),
+                        (ry1 * h).toInt().coerceAtLeast((ry0 * h).toInt() + 1)
+                    )
+                    var sample = 1
+                    while (max(rect.width(), rect.height()) / sample > 2600) sample *= 2
+                    decoder.decodeRegion(rect, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+                } finally {
+                    decoder?.recycle()
+                }
+            }
+        }.getOrNull() ?: run {
+            // Formats without region decoding: decode it all (upright) and cut the piece out.
+            val full = decode(context, uri, 4000) ?: return null
+            val x0 = (area.left.coerceIn(0f, 1f) * full.width).toInt()
+            val y0 = (area.top.coerceIn(0f, 1f) * full.height).toInt()
+            val x1 = (area.right.coerceIn(0f, 1f) * full.width).toInt().coerceAtLeast(x0 + 1).coerceAtMost(full.width)
+            val y1 = (area.bottom.coerceIn(0f, 1f) * full.height).toInt().coerceAtLeast(y0 + 1).coerceAtMost(full.height)
+            val piece = Bitmap.createBitmap(full, x0, y0, x1 - x0, y1 - y0)
+            if (piece !== full) full.recycle()
+            return upscaled(piece)
+        }
+        // Stored sideways: turn it upright (barcodes read best lying flat, as on screen).
+        val upright = if (degrees == 0) decoded else Bitmap.createBitmap(
+            decoded, 0, 0, decoded.width, decoded.height, Matrix().apply { postRotate(degrees.toFloat()) }, true
+        ).also { if (it !== decoded) decoded.recycle() }
+        return upscaled(upright)
+    }
+
+    /** Tiny crops read better a bit bigger. */
+    private fun upscaled(b: Bitmap): Bitmap {
+        val side = max(b.width, b.height)
+        if (side >= 700) return b
+        val f = (1000f / side).coerceAtMost(4f)
+        return Bitmap.createScaledBitmap(b, (b.width * f).toInt(), (b.height * f).toInt(), true)
+            .also { if (it !== b) b.recycle() }
+    }
+
     /** Codes in the photo at [uri] ([key] = id + modified time, for the cache). */
     suspend fun scan(context: Context, uri: Uri, key: String): List<Code> {
         cache.get(key)?.let { return it }
