@@ -47,7 +47,6 @@ import com.zs.gallery.common.FileOps
 import androidx.compose.material.icons.outlined.DriveFileMove
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DriveFileRenameOutline
-import com.zs.core.store.sortedForTimeline
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import com.zs.core.store.MediaProvider
@@ -61,6 +60,8 @@ import com.zs.gallery.common.ShareFilesIntent
 import com.zs.gallery.common.WallpaperIntent
 import com.zs.gallery.common.debounceAfterFirst
 import com.zs.gallery.common.icons.NearbyShare
+import com.zs.gallery.files.MediaOrder
+import com.zs.gallery.files.arrangedBy
 import com.zs.gallery.files.RouteFiles.SOURCE_BIN
 import com.zs.gallery.files.RouteFiles.SOURCE_TIMELINE
 import com.zs.gallery.files.RouteFiles.SOURCE_FAV
@@ -273,8 +274,13 @@ class MediaViewerViewModel(
     init {
         // Reuse the list the grid already loaded (same order) instead of querying the whole
         // library again; only a short delay so the opening animation can finish first.
-        val cached = MediaListCache.get(source, _args.third)
-            ?.takeIf { list -> list.any { it.id == focused } }
+        val entry = MediaListCache.get(source, _args.third)
+            ?.takeIf { list -> list.files.any { it.id == focused } }
+        val cached = entry?.files
+        val order = entry?.order ?: MediaOrder.NEWEST
+        // Files as they were when the viewer opened: they keep their place in the list, so
+        // renaming (or resizing) the photo on screen doesn't swap it for another one.
+        val opened = cached?.associateBy { it.id }.orEmpty()
         if (cached != null) {
             firstUpdate = false
             viewModelScope.launch {
@@ -324,8 +330,11 @@ class MediaViewerViewModel(
                     }
                 }
             }
-            // Same order as the grid (date taken), except the bin (by expiry).
-            .map { values -> if (source == SOURCE_BIN) values else values.sortedForTimeline() }
+            // Same order as the grid, except the bin (by expiry).
+            .map { values ->
+                if (source == SOURCE_BIN) values
+                else values.arrangedBy(order) { opened[it.id] ?: it }
+            }
             // Load the list off the main thread.
             .flowOn(Dispatchers.Default)
             .onEach(onRequestUpdate)

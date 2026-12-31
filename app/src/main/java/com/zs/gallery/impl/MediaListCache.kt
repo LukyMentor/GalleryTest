@@ -11,6 +11,7 @@
 package com.zs.gallery.impl
 
 import com.zs.core.store.MediaFile
+import com.zs.gallery.files.MediaOrder
 
 /**
  * Last list of media loaded by each grid screen (timeline, a folder, favourites, bin), already
@@ -20,15 +21,18 @@ import com.zs.core.store.MediaFile
  * The grid screens keep it fresh: they observe MediaStore and update it on every change.
  */
 object MediaListCache {
-    private val lists = HashMap<String, List<MediaFile>>()
+    /** The [files] of a grid and the [order] they are in. */
+    class Entry(val files: List<MediaFile>, val order: MediaOrder)
+
+    private val lists = HashMap<String, Entry>()
 
     private fun key(source: String, arg: String?) = "$source|${arg.orEmpty()}"
 
     @Synchronized
-    fun put(source: String, arg: String?, list: List<MediaFile>) {
-        lists[key(source, arg)] = list
+    fun put(source: String, arg: String?, list: List<MediaFile>, order: MediaOrder) {
+        lists[key(source, arg)] = Entry(list, order)
     }
 
     @Synchronized
-    fun get(source: String, arg: String?): List<MediaFile>? = lists[key(source, arg)]
+    fun get(source: String, arg: String?): Entry? = lists[key(source, arg)]
 }
