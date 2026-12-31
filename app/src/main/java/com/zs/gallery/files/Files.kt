@@ -232,7 +232,7 @@ fun Files(viewState: FilesViewState) {
             //
             val data = viewState.data
             // Data
-            val showSizes = viewState.groupedBySize
+            val showSizes = viewState.shownOrder == MediaOrder.LARGEST
             val content: LazyGridScope.() -> Unit = content@{
                 // Filter / sort bar: always first, so a filter that matches nothing can be undone.
                 if (viewState.supportsFilters)
@@ -318,7 +318,7 @@ fun Files(viewState: FilesViewState) {
                     (Padding(end = if (!compact) CP.large else 0.dp) + Padding(horizontal = CP.medium))
             // Position model shared by the fast scroller and drag-to-select.
             val leading = if (viewState.supportsFilters) 1 else 0
-            val byDate = !viewState.groupedBySize
+            val byDate = viewState.shownOrder.byDate
             val timeline = remember(data, leading, byDate) {
                 data?.takeIf { it.isNotEmpty() }?.let { TimelineIndex(it, byDate, leading) }
             }

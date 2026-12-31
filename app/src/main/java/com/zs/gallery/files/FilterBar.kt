@@ -54,7 +54,7 @@ fun formatSize(bytes: Long): String {
 
 /**
  * Filter (what to show) and order (how to sort) for the grid, as one horizontally scrollable
- * row of chips: `All · Photos · Videos · Screenshots | Newest · Oldest · Largest`.
+ * row of chips: `All · Photos · Videos · Screenshots | Newest · Oldest · Largest · Name A–Z · Name Z–A`.
  */
 @Composable
 internal fun FilterBar(
@@ -87,6 +87,8 @@ internal fun FilterBar(
         FilterChip(tr("Newest", "Nejnovější"), order == MediaOrder.NEWEST) { onOrder(MediaOrder.NEWEST) }
         FilterChip(tr("Oldest", "Nejstarší"), order == MediaOrder.OLDEST) { onOrder(MediaOrder.OLDEST) }
         FilterChip(tr("Largest", "Největší"), order == MediaOrder.LARGEST) { onOrder(MediaOrder.LARGEST) }
+        FilterChip(tr("Name A–Z", "Název A–Z"), order == MediaOrder.NAME_ASC) { onOrder(MediaOrder.NAME_ASC) }
+        FilterChip(tr("Name Z–A", "Název Z–A"), order == MediaOrder.NAME_DESC) { onOrder(MediaOrder.NAME_DESC) }
     }
 }
 

@@ -95,7 +95,12 @@ operator fun SavedStateHandle.get(route: RouteFiles) =
 enum class MediaFilter { ALL, PHOTOS, VIDEOS, SCREENSHOTS }
 
 /** How the grid is ordered (and grouped). */
-enum class MediaOrder { NEWEST, OLDEST, LARGEST }
+enum class MediaOrder {
+    NEWEST, OLDEST, LARGEST, NAME_ASC, NAME_DESC;
+
+    /** Sections are days (rather than sizes or first letters). */
+    val byDate get() = this == NEWEST || this == OLDEST
+}
 
 interface FilesViewState : SelectionTracker {
 
@@ -112,8 +117,8 @@ interface FilesViewState : SelectionTracker {
     var filter: MediaFilter
     var order: MediaOrder
 
-    /** True when the shown [data] is grouped by size rather than by date. */
-    val groupedBySize: Boolean
+    /** The order the shown [data] is really in; follows [order] once the list is rearranged. */
+    val shownOrder: MediaOrder
 
     /** If icon is null use app icon. */
     val meta: Pair<ImageVector?, CharSequence>

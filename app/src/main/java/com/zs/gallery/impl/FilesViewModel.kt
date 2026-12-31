@@ -59,12 +59,13 @@ import com.zs.gallery.common.FileOps
 import androidx.compose.material.icons.outlined.DriveFileMove
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DriveFileRenameOutline
-import com.zs.core.store.sortedForTimeline
 import com.zs.gallery.files.MediaFilter
 import androidx.compose.material.icons.outlined.PersonAdd
 import kotlinx.coroutines.launch
 import com.zs.gallery.files.RouteFiles.SOURCE_PICK
 import com.zs.gallery.files.MediaOrder
+import com.zs.gallery.files.arrangedBy
+import com.zs.gallery.files.groupedByInitial
 import androidx.compose.runtime.snapshotFlow
 import com.zs.core.store.MediaProvider
 import com.zs.gallery.MainActivity
@@ -163,7 +164,7 @@ class FilesViewModel(
         }
     )
     override var order: MediaOrder by mutableStateOf(MediaOrder.NEWEST)
-    override var groupedBySize: Boolean by mutableStateOf(false)
+    override var shownOrder: MediaOrder by mutableStateOf(MediaOrder.NEWEST)
         private set
 
     /** Applies the filter and order to the freshly loaded list. */
@@ -178,11 +179,7 @@ class FilesViewModel(
                         it.name.startsWith("Screenshot", ignoreCase = true)
             }
         }
-        return when (order) {
-            MediaOrder.NEWEST -> filtered.sortedForTimeline()
-            MediaOrder.OLDEST -> filtered.sortedBy { it.timelineDate }
-            MediaOrder.LARGEST -> filtered.sortedByDescending { it.size }
-        }
+        return filtered.arrangedBy(order)
     }
 
     /** Folder a file belongs to, same rule as the Folders tab ("img*" subfolders merge up). */
@@ -438,7 +435,7 @@ class FilesViewModel(
     }
 
     /**
-     * Groups [values] (already sorted newest first) into labelled sections.
+     * Groups [values] (already sorted by [order]) into labelled sections.
      *
      * Runs off the main thread. The timeline groups by calendar day: the day is computed with
      * cheap arithmetic per item and the (expensive, locale-aware) label is formatted only once per
@@ -450,6 +447,7 @@ class FilesViewModel(
             for (file in values) sized.getOrPut(sizeGroup(file.size)) { ArrayList() } += file
             return sized
         }
+        if (source != SOURCE_BIN && !order.byDate) return values.groupedByInitial()
         if (source == SOURCE_BIN)
             return values.groupBy { (it.expires - System.currentTimeMillis()).milliseconds.inWholeDays }
                 // Transform the keys to user-friendly labels
@@ -484,8 +482,8 @@ class FilesViewModel(
         return result
     }
 
-    val onRequestUpdate: suspend (Pair<Mapped<MediaFile>, Boolean>) -> Unit = { (values, bySize) ->
-        groupedBySize = bySize
+    val onRequestUpdate: suspend (Pair<Mapped<MediaFile>, MediaOrder>) -> Unit = { (values, order) ->
+        shownOrder = order
         data = values
     }
 
@@ -545,8 +543,8 @@ class FilesViewModel(
                 else values.filter { folderOf(it.path) !in hidden }
                 val arranged = arrange(visible, filter, order)
                 // Same list (and order) the viewer swipes through.
-                MediaListCache.put(source, arg, arranged)
-                group(arranged, order) to (source != SOURCE_BIN && order == MediaOrder.LARGEST)
+                MediaListCache.put(source, arg, arranged, order)
+                group(arranged, order) to order
             }
             .flowOn(Dispatchers.Default)
             .onEach(onRequestUpdate)
