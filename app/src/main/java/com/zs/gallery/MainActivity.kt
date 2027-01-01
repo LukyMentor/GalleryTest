@@ -171,7 +171,7 @@ open class MainActivity : ComponentActivity(), SystemFacade, NavDestListener {
      *
      * Possible values:
      * - `-1L`: The app has just started and hasn't been in the background yet.
-     * - `0L`: The app was launched for the first time (initial launch).
+     * - `0L`: Unlocked, and not left since.
      * - `> 0L`: The time in milliseconds when the app last entered the background.
      */
     private var timeAppWentToBackground = -1L
@@ -217,38 +217,55 @@ open class MainActivity : ComponentActivity(), SystemFacade, NavDestListener {
 
     override fun onPause() {
         super.onPause()
-        // The time when app went to background.
-        // irrespective of what value it holds update it.
         Log.d(TAG, "onPause")
-        if (!authInProgress) timeAppWentToBackground = System.currentTimeMillis()
         com.zs.gallery.common.FileJobs.onPaused(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Stopped = really left (home, another app, screen off). Merely paused isn't leaving: that's
+        // also a system dialog on top of us (confirm delete, permission, share sheet).
+        Log.d(TAG, "onStop")
+        if (!authInProgress) timeAppWentToBackground = System.currentTimeMillis()
+    }
+
+    // On a fresh start, timeAppWentToBackground is -1L; onCreate() then shows the lock screen itself.
+    private val isLockDue get() = timeAppWentToBackground != -1L && isAuthenticationRequired
+
+    private fun showLockScreen() {
+        Log.d(TAG, "navigating -> RouteLockScreen.")
+        // since navController doesn't support adding new dest at the bottom of topMost dest;
+        // remove current destination to insert lock screen below
+        if (navController?.currentDestination?.domain == RouteIntentViewer.domain) {
+            navController?.popBackStack()
+        }
+        navController?.navigate(RouteLockScreen()) {
+            launchSingleTop = true
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // Already here, not only in onResume: coming back to a system dialog left open, we stay
+        // paused behind it and the photos would show around it.
+        if (isLockDue) showLockScreen()
     }
 
     @SuppressLint("NewApi")
     override fun onResume() {
         super.onResume()
         paymaster.sync()
-        Log.d(TAG, "onStart")
-        // Only navigate to the lock screen if authentication is required and
-        // this is not a fresh app start.
-
-        // On a fresh start, timeAppWentToBackground is -1L.
-        // If authentication is required on a fresh start, the app will be
-        // automatically navigated to the lock screen in onCreate().
-        val locking = timeAppWentToBackground != -1L && isAuthenticationRequired
+        Log.d(TAG, "onResume")
+        val locking = isLockDue
+        val onLockScreen = navController?.currentDestination?.domain == RouteLockScreen.domain
         // Copy/move leftovers waiting for a folder: only once the app is unlocked.
-        if (!locking && navController?.currentDestination?.domain != RouteLockScreen.domain)
+        if (!locking && !onLockScreen) {
             com.zs.gallery.common.FileJobs.onResumed(this)
+            // Back in time: forget that absence, or it would count again after the next dialog.
+            if (timeAppWentToBackground > 0L) timeAppWentToBackground = 0L
+        }
         if (locking) {
-            Log.d(TAG, "onResume: navigating -> RouteLockScreen.")
-            // since navController doesn't support adding new dest at the bottom of topMost dest;
-            // remove current destination to insert lock screen below
-            if (navController?.currentDestination?.domain == RouteIntentViewer.domain) {
-                navController?.popBackStack()
-            }
-            navController?.navigate(RouteLockScreen()) {
-                launchSingleTop = true
-            }
+            showLockScreen()
             // Ask for the fingerprint straight away instead of waiting for the button.
             unlock()
         }
@@ -309,6 +326,8 @@ open class MainActivity : ComponentActivity(), SystemFacade, NavDestListener {
                 // Implement callback methods for authentication events (success, error, etc.)
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) {
                     authInProgress = false
+                    // Verified just now: an earlier absence no longer counts.
+                    timeAppWentToBackground = 0L
                     onAuthenticated()
                 }
 
@@ -337,9 +356,6 @@ open class MainActivity : ComponentActivity(), SystemFacade, NavDestListener {
     @SuppressLint("NewApi")
     override fun unlock() = authenticate() {
         val navController = navController ?: return@authenticate
-        // if it is initial app_lock update timeAppWentToBackground to 0
-        if (timeAppWentToBackground == -1L)
-            timeAppWentToBackground = 0L
         // Check if the start destination needs to be updated
         // Update the start destination to RouteTimeline
         if (navController.graph.startDestinationRoute == RouteLockScreen()) {
